@@ -7,6 +7,41 @@ module.exports.Index = async(req,res)=>{
     //console.log(allListings);
     res.render("listings/index.ejs",{allListings});
 }
+//React API for the fetching all Listings and count
+module.exports.getAllListings = async (req, res) => {
+    const allListings = await Listing.find({});
+    res.status(200).json({
+        success: true,
+        count: allListings.length,
+        data: allListings
+    });
+};
+//React API for the fetching a single Listing by ID
+module.exports.getListingById = async (req, res) => {
+
+    const { id } = req.params;
+
+    const listing = await Listing.findById(id)
+        .populate("owner")
+        .populate({
+            path: "review",
+            populate: {
+                path: "author"
+            }
+        });
+
+    if (!listing) {
+        return res.status(404).json({
+            success: false,
+            message: "Listing not found"
+        });
+    }
+
+    res.status(200).json({
+        success: true,
+        data: listing
+    });
+};
 
 module.exports.newListingForm = (req,res)=>{
     //res.send("hello");
@@ -27,16 +62,20 @@ module.exports.rendershowForm = async(req,res)=>{
 }
 
 module.exports.createNewListing = async(req,res,next)=>{
-     let {title,description,image,price,location,country} = req.body;
+    let {title, description, price, location, country, category} = req.body;
      //console.log(req.body);
     // let result = listingSchema.validate(req.body);
     // if(result.error){
     //     throw new ExpressError(400,result.err);
     // }
-    let url = req.file.path;
-    let filename = req.file.filename;
+    if (!req.file) {
+    return res.status(400).json({
+        success: false,
+        message: "Please upload an image"
+    });
+}
     //console.log(url,"...",filename);
-     if (!title || !description  || !price || !location || !country) {
+     if (!title || !description  || !price || !location || !country || !category) {
         return next(new ExpressError(400, "All fields are required to create a listing"));
     }
      //console.log(req.body);
@@ -50,12 +89,16 @@ module.exports.createNewListing = async(req,res,next)=>{
        price : price,
        location : location,
       country : country,
+      category : category
     });
     newListing.owner = req.user.id;
-    let re = await newListing.save();
-    // //console.log(result);
-    req.flash("success","New Listing created");
-    res.redirect("/listings");
+   const savedListing = await newListing.save();
+
+res.status(201).json({
+    success: true,
+    message: "New listing created successfully",
+    data: savedListing
+});
     }
 
     module.exports.editLisiting = async(req,res)=>{
@@ -93,8 +136,11 @@ module.exports.createNewListing = async(req,res,next)=>{
     }
     
 
-     req.flash("success","Listing updated");
-    res.redirect(`/listings/${id}`);
+    res.status(200).json({
+  success: true,
+  message: "Listing updated successfully",
+  data: listing
+});
 }
 
 module.exports.destroyListing = async(req,res)=>{
@@ -103,6 +149,30 @@ module.exports.destroyListing = async(req,res)=>{
     .then(res=>{
         console.log(res);
     });
-     req.flash("success","Listing deleted");
-    res.redirect("/listings");
+    res.status(200).json({
+  success: true,
+  message: "Listing deleted successfully"
+});
 }
+// GET LISTINGS CREATED BY LOGGED-IN OWNER
+module.exports.getMyListings = async (req, res) => {
+  try {
+    const listings = await Listing.find({
+      owner: req.user._id
+    }).sort({ createdAt: -1 });
+
+    return res.status(200).json({
+      success: true,
+      count: listings.length,
+      data: listings
+    });
+
+  } catch (error) {
+    console.error("Get my listings error:", error);
+
+    return res.status(500).json({
+      success: false,
+      message: "Unable to fetch your listings"
+    });
+  }
+};

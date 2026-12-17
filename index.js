@@ -5,6 +5,12 @@ require("dotenv").config();
 
 const express = require("express");
 const app = express();
+const cors = require("cors");
+
+app.use(cors({
+    origin: process.env.FRONTEND_URL,
+    credentials: true
+}))
 const mongoose = require("mongoose");
 const Listing = require("./models/listing.js");
 const path = require("path");
@@ -26,10 +32,13 @@ const User = require("./models/user.js");
 const listingsRouter = require("./routes/listing.js");
 const reviewsRouter = require("./routes/review.js");
 const userRouter = require("./routes/user.js");
+const bookingRouter = require("./routes/booking.js");
+const paymentRouter = require("./routes/payment.js");
 
 app.set("view engine","ejs");
 app.set("views",path.join(__dirname,"views"));
 app.use(express.urlencoded({extended:true}));
+app.use(express.json());
 app.use(methodOverride('_method'));
 app.engine("ejs",ejsMate);
 app.use(express.static(path.join(__dirname,"/public")));
@@ -39,18 +48,18 @@ app.use(express.static(path.join(__dirname,"/public")));
 // const mongoose = require("mongoose");
 // const MongoStore = require("connect-mongo");
 
-const dbUrl = process.env.ATLASDB_URL;
+ const dbUrl = process.env.ATLASDB_URL;
 
-async function main() {
-  await mongoose.connect(dbUrl);
-}
-main()
-  .then(() => {
-    console.log("connected successfully");
-  })
-  .catch((err) => {
-    console.log(err);
-  });
+// async function main() {
+//   await mongoose.connect(dbUrl);
+// }
+// main()
+//   .then(() => {
+//     console.log("connected successfully");
+//   })
+//   .catch((err) => {
+//     console.log(err);
+//   });
 
 // Use `new MongoStore(...)` in v6
 const store = new MongoStore({
@@ -69,17 +78,20 @@ const sessionoptions = {
   store,
   secret: process.env.SECRET,
   resave: false,
-  saveUninitialized: true,
+  saveUninitialized: false,
   cookie: {
-    expires: Date.now() + 1000 * 60 * 60 * 24 * 3, // 3 days
     maxAge: 1000 * 60 * 60 * 24 * 3,
     httpOnly: true,
+    secure: process.env.NODE_ENV === "production",
+    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax"
   },
-};
+}
 
 //app.use(session(sessionoptions));
 
-
+if (process.env.NODE_ENV === "production") {
+  app.set("trust proxy", 1)
+}
 
 app.use(session(sessionoptions));
 app.use(flash());
@@ -100,11 +112,11 @@ app.use((req,res,next)=>{
 
 
 
-let port = 3000;
-app.get("/",(req,res)=>{
-    console.log("connected");
-    res.send("this is root");
-});
+const port = process.env.PORT || 3000;
+// app.get("/",(req,res)=>{
+//     console.log("connected");
+//     res.send("this is root");
+// });
 
 // app.get("/demouser",async(req,res)=>{
 //     let fakeUser = new User({
@@ -129,9 +141,17 @@ app.get("/",(req,res)=>{
 //     res.send("connected to the root");
     
 // })
+app.get("/health", (req, res) => {
+  res.status(200).json({
+    success: true,
+    message: "Stayora backend is running"
+  });
+});
 
 app.use("/listings",listingsRouter);
 app.use("/listings/:id/reviews",reviewsRouter);
+app.use("/bookings", bookingRouter);
+app.use("/payments", paymentRouter);
 app.use("/",userRouter);
 
 // Catch-all route using regex group
@@ -139,11 +159,36 @@ app.all(/.*/, (req, res, next) => {
     next(new ExpressError(404, "Page not found"));
 });
 
-app.use((err,req,res,next)=>{
-    let {status = 400,message="something went wrong"} = err;
-    res.status(status).render("./listings/error.ejs",{err});
-   // res.status(status).send(message);
+app.use((err, req, res, next) => {
+  const { status = 500, message = "Something went wrong" } = err
+
+  const wantsJson = req.get("Accept")?.includes("application/json")
+
+  if (wantsJson) {
+    return res.status(status).json({
+      success: false,
+      message: message
+    })
+  }
+
+  res.status(status).render("./listings/error.ejs", { err })
 })
-app.listen(port,()=>{
-    console.log(`app is listening at the port ${port}`);
-})
+//const dUrl = process.env.ATLASDB_URL;
+
+async function startServer() {
+    try {
+        await mongoose.connect(process.env.ATLASDB_URL);
+
+        console.log("Connected to MongoDB");
+
+        app.listen(port, () => {
+            console.log(`Server running on port ${port}`);
+        });
+
+    } catch (err) {
+        console.error("Database connection failed:", err);
+        process.exit(1);
+    }
+}
+
+startServer();

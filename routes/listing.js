@@ -18,7 +18,7 @@ router.route("/")
 // New route
 router.get("/new",isLoggedIn,controllerIndex.newListingForm);
 
-
+router.get("/my-listings", isLoggedIn, controllerIndex.getMyListings);
 router.route("/:id")
 .get(wrapAsync(controllerIndex.rendershowForm))
 .patch(isLoggedIn,isOwner,upload.single('image'),wrapAsync(controllerIndex.updateListing))
@@ -35,7 +35,8 @@ router.get("/:id/edit",isLoggedIn,isOwner,wrapAsync(controllerIndex.editLisiting
 
 
 
-
-
-
+//API call from the Frontend for all listings
+router.get("/api/all", wrapAsync(controllerIndex.getAllListings));
+//API call from the Frontend for a single listing
+router.get("/api/:id", wrapAsync(controllerIndex.getListingById));
 module.exports = router;

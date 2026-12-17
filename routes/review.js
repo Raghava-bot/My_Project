@@ -10,7 +10,7 @@ const controllerReview = require("../controllers/review.js");
 
 //Reviews 
 //Post route
-router.post("/",isLoggedIn,controllerReview.createNewReview);
+router.post("/", isLoggedIn, wrapAsync(controllerReview.createNewReview));
 
 //Delete route
 router.delete("/:reviewId",isLoggedIn,isReviewOwner,wrapAsync(controllerReview.destroyReview));

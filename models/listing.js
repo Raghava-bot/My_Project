@@ -24,6 +24,19 @@ const listingSchema = new mongoose.Schema({
     country : {
         type : String,
     },
+    category: {
+    type: String,
+    enum: [
+        "Beach",
+        "Mountains",
+        "Castles",
+        "Amazing Pools",
+        "Camping",
+        "Farms",
+        "Arctic",
+        "Domes"
+    ],
+},
     review : [
         {
             type : mongoose.Schema.Types.ObjectId,
@@ -35,7 +48,7 @@ const listingSchema = new mongoose.Schema({
         ref : "User",
     },
 
-});
+}, { timestamps: true });
 
 listingSchema.post("findOneAndDelete", async (listing) => {
   if (listing && listing.reviews && listing.reviews.length > 0) {
