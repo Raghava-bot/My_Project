@@ -2,6 +2,8 @@ const Booking = require("../models/booking.js");
 const Listing = require("../models/listing.js");
 
 const getDateOnly = (date) => {
+  if (!date) return null;
+
   const parsedDate = new Date(date);
 
   if (Number.isNaN(parsedDate.getTime())) {
@@ -15,10 +17,24 @@ const getDateOnly = (date) => {
   );
 };
 
-// Create booking request
+// CREATE BOOKING REQUEST
 module.exports.createBooking = async (req, res) => {
   try {
     const { listingId, checkIn, checkOut, guests } = req.body;
+
+    if (!listingId) {
+      return res.status(400).json({
+        success: false,
+        message: "Listing ID is required",
+      });
+    }
+
+    if (!/^[0-9a-fA-F]{24}$/.test(listingId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid listing ID",
+      });
+    }
 
     const listing = await Listing.findById(listingId);
 
@@ -29,7 +45,6 @@ module.exports.createBooking = async (req, res) => {
       });
     }
 
-    // Prevent owners from booking their own listings
     if (listing.owner.toString() === req.user._id.toString()) {
       return res.status(403).json({
         success: false,
@@ -71,20 +86,15 @@ module.exports.createBooking = async (req, res) => {
       });
     }
 
-    // Check for overlapping bookings
+    const normalizedCheckIn = new Date(startDate);
+    const normalizedCheckOut = new Date(endDate);
+
     const conflictingBooking = await Booking.findOne({
-  listing: listingId,
-  status: { $in: ["Pending", "Approved", "Confirmed"] },
-  checkIn: { $lt: new Date(endDate) },
-  checkOut: { $gt: new Date(startDate) },
-});
-
-console.log("Requested booking:", {
-  checkIn: new Date(startDate),
-  checkOut: new Date(endDate),
-});
-
-console.log("Conflicting booking:", conflictingBooking);
+      listing: listingId,
+      status: { $in: ["Pending", "Approved", "Confirmed"] },
+      checkIn: { $lt: normalizedCheckOut },
+      checkOut: { $gt: normalizedCheckIn },
+    });
 
     if (conflictingBooking) {
       return res.status(409).json({
@@ -93,15 +103,16 @@ console.log("Conflicting booking:", conflictingBooking);
       });
     }
 
-    const nights = (endDate - startDate) / (1000 * 60 * 60 * 24);
+    const nights =
+      (endDate - startDate) / (1000 * 60 * 60 * 24);
 
     const totalPrice = nights * listing.price;
 
     const booking = await Booking.create({
       listing: listingId,
       guest: req.user._id,
-      checkIn: new Date(startDate),
-      checkOut: new Date(endDate),
+      checkIn: normalizedCheckIn,
+      checkOut: normalizedCheckOut,
       guests: guestCount,
       nights,
       pricePerNight: listing.price,
@@ -109,7 +120,7 @@ console.log("Conflicting booking:", conflictingBooking);
       status: "Pending",
     });
 
-    res.status(201).json({
+    return res.status(201).json({
       success: true,
       message: "Booking request submitted successfully",
       data: booking,
@@ -117,7 +128,7 @@ console.log("Conflicting booking:", conflictingBooking);
   } catch (error) {
     console.error("Create booking error:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: "Unable to create booking",
     });
@@ -125,7 +136,7 @@ console.log("Conflicting booking:", conflictingBooking);
 };
 
 
-// Get bookings belonging to the logged-in guest
+// GET GUEST BOOKINGS
 module.exports.getMyBookings = async (req, res) => {
   try {
     const bookings = await Booking.find({
@@ -134,12 +145,14 @@ module.exports.getMyBookings = async (req, res) => {
       .populate("listing")
       .sort({ createdAt: -1 });
 
-    res.json({
+    return res.status(200).json({
       success: true,
       data: bookings,
     });
   } catch (error) {
-    res.status(500).json({
+    console.error("Get guest bookings error:", error);
+
+    return res.status(500).json({
       success: false,
       message: "Unable to fetch your bookings",
     });
@@ -147,7 +160,7 @@ module.exports.getMyBookings = async (req, res) => {
 };
 
 
-// Get booking requests for listings owned by the logged-in user
+// GET OWNER BOOKINGS
 module.exports.getOwnerBookings = async (req, res) => {
   try {
     const listings = await Listing.find({
@@ -163,12 +176,14 @@ module.exports.getOwnerBookings = async (req, res) => {
       .populate("guest", "username email")
       .sort({ createdAt: -1 });
 
-    res.json({
+    return res.status(200).json({
       success: true,
       data: bookings,
     });
   } catch (error) {
-    res.status(500).json({
+    console.error("Get owner bookings error:", error);
+
+    return res.status(500).json({
       success: false,
       message: "Unable to fetch owner bookings",
     });
@@ -176,7 +191,7 @@ module.exports.getOwnerBookings = async (req, res) => {
 };
 
 
-// Owner approves or rejects a booking
+// OWNER APPROVES OR REJECTS BOOKING
 module.exports.updateBookingStatus = async (req, res) => {
   try {
     const { status } = req.body;
@@ -198,7 +213,9 @@ module.exports.updateBookingStatus = async (req, res) => {
       });
     }
 
-    if (booking.listing.owner.toString() !== req.user._id.toString()) {
+    if (
+      booking.listing.owner.toString() !== req.user._id.toString()
+    ) {
       return res.status(403).json({
         success: false,
         message: "You are not authorized to manage this booking",
@@ -229,18 +246,38 @@ module.exports.updateBookingStatus = async (req, res) => {
       }
     }
 
-    booking.status = status;
-    await booking.save();
+    // Conditional update prevents changing a booking that
+    // another request has already processed.
+    const updatedBooking = await Booking.findOneAndUpdate(
+      {
+        _id: booking._id,
+        status: "Pending",
+      },
+      {
+        $set: { status },
+      },
+      {
+        new: true,
+        runValidators: true,
+      }
+    );
 
-    res.json({
+    if (!updatedBooking) {
+      return res.status(409).json({
+        success: false,
+        message: "This booking has already been updated",
+      });
+    }
+
+    return res.status(200).json({
       success: true,
       message: `Booking ${status.toLowerCase()} successfully`,
-      data: booking,
+      data: updatedBooking,
     });
   } catch (error) {
     console.error("Update booking error:", error);
 
-    res.status(500).json({
+    return res.status(500).json({
       success: false,
       message: "Unable to update booking",
     });
@@ -248,7 +285,7 @@ module.exports.updateBookingStatus = async (req, res) => {
 };
 
 
-// Guest cancels their own pending or approved booking
+// GUEST CANCELS BOOKING
 module.exports.cancelBooking = async (req, res) => {
   try {
     const booking = await Booking.findById(req.params.id);
@@ -267,23 +304,37 @@ module.exports.cancelBooking = async (req, res) => {
       });
     }
 
-    if (!["Pending", "Approved"].includes(booking.status)) {
-      return res.status(400).json({
+    const cancelledBooking = await Booking.findOneAndUpdate(
+      {
+        _id: booking._id,
+        guest: req.user._id,
+        status: { $in: ["Pending", "Approved"] },
+      },
+      {
+        $set: { status: "Cancelled" },
+      },
+      {
+        new: true,
+        runValidators: true,
+      }
+    );
+
+    if (!cancelledBooking) {
+      return res.status(409).json({
         success: false,
-        message: "This booking cannot be cancelled",
+        message: "This booking can no longer be cancelled",
       });
     }
 
-    booking.status = "Cancelled";
-    await booking.save();
-
-    res.json({
+    return res.status(200).json({
       success: true,
       message: "Booking cancelled successfully",
-      data: booking,
+      data: cancelledBooking,
     });
   } catch (error) {
-    res.status(500).json({
+    console.error("Cancel booking error:", error);
+
+    return res.status(500).json({
       success: false,
       message: "Unable to cancel booking",
     });

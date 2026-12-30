@@ -29,11 +29,14 @@ const LocalStrategy = require("passport-local");
 const User = require("./models/user.js");
 
 
+
 const listingsRouter = require("./routes/listing.js");
 const reviewsRouter = require("./routes/review.js");
 const userRouter = require("./routes/user.js");
 const bookingRouter = require("./routes/booking.js");
 const paymentRouter = require("./routes/payment.js");
+const touristPlaceRouter = require("./routes/touristPlace.js");
+const aiRouter = require("./routes/ai.js");
 
 app.set("view engine","ejs");
 app.set("views",path.join(__dirname,"views"));
@@ -147,11 +150,22 @@ app.get("/health", (req, res) => {
     message: "Stayora backend is running"
   });
 });
+console.log({
+    listingsRouter: typeof listingsRouter,
+    reviewsRouter: typeof reviewsRouter,
+    bookingRouter: typeof bookingRouter,
+    paymentRouter: typeof paymentRouter,
+    touristPlaceRouter: typeof touristPlaceRouter,
+    aiRouter: typeof aiRouter,
+    userRouter: typeof userRouter
+});
 
 app.use("/listings",listingsRouter);
 app.use("/listings/:id/reviews",reviewsRouter);
 app.use("/bookings", bookingRouter);
 app.use("/payments", paymentRouter);
+app.use("/tourist-places", touristPlaceRouter);
+app.use("/ai", aiRouter);
 app.use("/",userRouter);
 
 // Catch-all route using regex group

@@ -66,6 +66,7 @@ module.exports.logout = (req, res, next) => {
     });
 };
 // Get the current logged-in user
+// Get the current logged-in user
 module.exports.getCurrentUser = (req, res) => {
     if (!req.isAuthenticated()) {
         return res.status(401).json({
@@ -79,7 +80,8 @@ module.exports.getCurrentUser = (req, res) => {
         user: {
             id: req.user._id,
             username: req.user.username,
-            email: req.user.email
+            email: req.user.email,
+            role: req.user.role
         }
     });
 };
